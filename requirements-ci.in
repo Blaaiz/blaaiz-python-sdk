@@ -1,0 +1,12 @@
+# Tools that CI installs. requirements-ci.txt locks them, with their dependencies, to a version and a hash.
+# After a change, run this command. Set the date to 7 days before today, so that no newer release is locked:
+#   uv pip compile requirements-ci.in --universal --python-version 3.8 --generate-hashes --exclude-newer 2026-12-04T00:00:00Z -o requirements-ci.txt
+pytest>=6.0
+pytest-cov>=2.0
+black>=21.0
+flake8>=3.8
+mypy>=0.800
+twine>=3.0
+wheel>=0.36
+build>=1.0
+setuptools>=45
