@@ -1,7 +1,7 @@
 # Requirements for running the examples
 
 # Basic SDK requirements
-blaaiz-python-sdk>=1.0.0
+blaaiz-python-sdk>=1.7.0
 
 # For webhook server example
 flask>=2.0.0
