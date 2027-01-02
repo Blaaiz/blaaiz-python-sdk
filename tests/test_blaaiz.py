@@ -73,6 +73,21 @@ class TestBlaaiz(unittest.TestCase):
         self.assertFalse(result)
         self.blaaiz.currencies.list.assert_called_once()
 
+    def test_create_complete_payout_rejects_missing_reference_before_service_calls(self):
+        self.blaaiz.customers.create = MagicMock()
+        self.blaaiz.fees.get_breakdown = MagicMock()
+        self.blaaiz.payouts.initiate = MagicMock()
+        with self.assertRaisesRegex(BlaaizError, "merchant_reference must be a non-blank string"):
+            self.blaaiz.create_complete_payout(
+                {
+                    "customer_data": {"first_name": "Ada"},
+                    "payout_data": {"wallet_id": "wallet-123"},
+                }
+            )
+        self.blaaiz.customers.create.assert_not_called()
+        self.blaaiz.fees.get_breakdown.assert_not_called()
+        self.blaaiz.payouts.initiate.assert_not_called()
+
     def test_create_complete_payout_full_flow(self):
         """Test complete payout workflow with customer creation."""
         # Mock service methods
@@ -95,6 +110,7 @@ class TestBlaaiz(unittest.TestCase):
                 "id_number": "A12345678",
             },
             "payout_data": {
+                "merchant_reference": "order-1",
                 "wallet_id": "wallet-123",
                 "method": "bank_transfer",
                 "from_amount": 1000,
@@ -130,6 +146,7 @@ class TestBlaaiz(unittest.TestCase):
 
         payout_config = {
             "payout_data": {
+                "merchant_reference": "order-1",
                 "wallet_id": "wallet-123",
                 "customer_id": "existing-customer-123",
                 "method": "bank_transfer",
@@ -159,6 +176,7 @@ class TestBlaaiz(unittest.TestCase):
 
         payout_config = {
             "payout_data": {
+                "merchant_reference": "order-1",
                 "wallet_id": "wallet-123",
                 "customer_id": "customer-123",
                 "method": "bank_transfer",

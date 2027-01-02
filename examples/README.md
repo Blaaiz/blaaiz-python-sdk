@@ -151,6 +151,7 @@ collection = blaaiz.collections.initiate({
 
 ```python
 payout = blaaiz.payouts.initiate({
+    'merchant_reference': "invoice-example-43",
     'wallet_id': "wallet-id",
     'customer_id': "customer-id",
     'method': "bank_transfer",

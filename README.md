@@ -570,6 +570,8 @@ result = blaaiz.collections.accept_interac_money_request({
 
 ### Payouts
 
+`merchant_reference` is required on every payout, non-blank and unique per business (maximum 255 characters). Use your own durable reference. Reconcile an uncertain result by the original reference; a genuinely new payout after confirmed terminal failure uses a new reference. It remains optional on collections.
+
 #### Bank Transfer Payout (NGN)
 
 ```python
@@ -583,7 +585,7 @@ payout = blaaiz.payouts.initiate({
     'bank_id': "1",
     'account_number': "0123456789",
     'note': "Acme Ltd",  # Optional; appears in the transaction description (defaults to your business name if omitted)
-    'merchant_reference': "order-1234",  # Optional; max 255, unique per business
+    'merchant_reference': "payout-1234",  # Required; max 255, unique per business
 })
 
 print(f'Payout Status: {payout["data"]["transaction"]["status"]}')
@@ -602,6 +604,7 @@ and are never stripped or rejected by the SDK.
 
 ```python
 gbp_payout = blaaiz.payouts.initiate({
+    'merchant_reference': "invoice-example-35",
     'wallet_id': "wallet-id",
     'customer_id': "customer-id",
     'method': "bank_transfer",
@@ -618,6 +621,7 @@ gbp_payout = blaaiz.payouts.initiate({
 
 ```python
 eur_payout = blaaiz.payouts.initiate({
+    'merchant_reference': "invoice-example-36",
     'wallet_id': "wallet-id",
     'customer_id': "customer-id",
     'method': "bank_transfer",
@@ -636,6 +640,7 @@ Use `mobile_money` when the destination currency supports it. Get the `mobile_mo
 
 ```python
 momo_payout = blaaiz.payouts.initiate({
+    'merchant_reference': "invoice-example-37",
     'wallet_id': "wallet-id",
     'customer_id': "customer-id",
     'method': "mobile_money",
@@ -656,6 +661,7 @@ In the payout response and in webhooks, the recipient shows the phone number in 
 
 ```python
 interac_payout = blaaiz.payouts.initiate({
+    'merchant_reference': "invoice-example-38",
     'wallet_id': "wallet-id",
     'customer_id': "customer-id",
     'method': "interac",
@@ -672,6 +678,7 @@ interac_payout = blaaiz.payouts.initiate({
 
 ```python
 ach_payout = blaaiz.payouts.initiate({
+    'merchant_reference': "invoice-example-39",
     'wallet_id': "wallet-id",
     'customer_id': "customer-id",
     'method': "ach",
@@ -691,6 +698,7 @@ ach_payout = blaaiz.payouts.initiate({
 
 ```python
 wire_payout = blaaiz.payouts.initiate({
+    'merchant_reference': "invoice-example-40",
     'wallet_id': "wallet-id",
     'customer_id': "customer-id",
     'method': "wire",
@@ -711,6 +719,7 @@ wire_payout = blaaiz.payouts.initiate({
 
 ```python
 crypto_payout = blaaiz.payouts.initiate({
+    'merchant_reference': "invoice-example-41",
     'wallet_id': "wallet-id",
     'customer_id': "customer-id",
     'method': "crypto",
@@ -1031,6 +1040,7 @@ complete_payout_result = blaaiz.create_complete_payout({
         'id_number': "A12345678"
     },
     'payout_data': {
+        'merchant_reference': "invoice-example-42",
         'wallet_id': "wallet-id",
         'method': "bank_transfer",
         'from_amount': 1000,  # OR 'to_amount' for exact recipient amount
@@ -1282,7 +1292,7 @@ For support and additional documentation:
 - **Rate Service** (new): added `rates.list()` for exchange rate lookups
 - **Swap Service** (new): added `swaps.initiate()` to swap funds between business wallets
 - **Refund Service** (new): added `refunds.initiate()` and `refunds.get()`
-- **Merchant Reference**: optional `merchant_reference` (max 255, unique per business) on `payouts.initiate()` and `collections.initiate()`; also returned on transactions, filterable in `transactions.list()`, and resolvable by `transactions.get()`
+- **Merchant Reference**: required non-blank `merchant_reference` (max 255, unique per business) on `payouts.initiate()` and optional on `collections.initiate()`; also returned on transactions, filterable in `transactions.list()`, and resolvable by `transactions.get()`
 - **Bank Service**:
   - Added `verify_payee()` (GBP confirmation of payee) and `verify_iban()` (SEPA reachability)
   - `list()` now accepts optional `currency`/`country`/`country_id` filters

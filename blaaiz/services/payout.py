@@ -54,7 +54,8 @@ class PayoutService:
 
         Args:
             payout_data: Payout information. The entire payload is forwarded
-                verbatim to the API, so any field documented in the Blaaiz API
+                verbatim to the API. It must include a non-blank string
+                merchant_reference. Any field documented in the Blaaiz API
                 reference (https://docs.business.blaaiz.com) may be included even
                 if it is not validated here. Notably, an optional ``note`` string
                 populates the transaction description and defaults to the business
@@ -98,4 +99,12 @@ class PayoutService:
                 payout_data, ["phone_number", "mobile_money_operator_id", "account_name"]
             )
 
+        self._validate_merchant_reference(payout_data)
+
         return self.client.make_request("POST", "/api/external/payout", payout_data)
+
+    @staticmethod
+    def _validate_merchant_reference(payout_data: Dict[str, Any]) -> None:
+        reference = payout_data.get("merchant_reference")
+        if not isinstance(reference, str) or not reference.strip():
+            raise ValueError("merchant_reference must be a non-blank string")
