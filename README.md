@@ -1337,3 +1337,8 @@ For support and additional documentation:
 - File upload functionality
 - Complete workflow helpers
 - Context manager support
+### Opt-in one-time customer document uploads
+
+When upload intents are available in your environment, set `use_upload_intent=True` in the options passed to `customers.upload_file_complete`. The SDK sends exact byte count and original MIME type, uploads the raw bytes through the authenticated Blaaiz API, and registers the same file ID. The default remains the existing presigned upload flow. Use OAuth client credentials (`file:upload` for individual identity).
+
+For owner identity or business KYB documents, pass `size_bytes` and `content_type` to `get_owner_file_presigned_url`, or `{"size_bytes": len(file_bytes), "content_type": "application/pdf", "type": "BANK_STATEMENT"}` to `get_document_presigned_url`. Then call `customers.upload_document_intent(customer_id, receipt, file_bytes)` with the same SDK client and register the existing ID through `upload_owner_files`, `create_document`, or `update_document`. Requires `customer:write` and Create Customer enabled. The raw helper validates the exact API path, does not follow redirects, and does not send bearer credentials to S3. Files must be PDF, JPEG or PNG and at most 25 MiB. Reissue an expired or rejected intent; do not fall back to S3. Verify rollout availability before opting in.

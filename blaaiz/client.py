@@ -9,6 +9,7 @@ import urllib.parse
 import urllib.error
 from typing import Dict, Any, Optional, Union, List
 from .error import BlaaizError
+from .upload_intent import MAX_INTENT_BYTES, intent_path
 
 # Full set of OAuth scopes requested by default, in a fixed order (kept in sync
 # with the Laravel and Node.js SDKs). Sent space-joined as the `scope` param.
@@ -39,6 +40,13 @@ ALL_SCOPES: List[str] = [
     "compliance-kyc:cancel",
     "compliance-kyc:pii:read",
 ]
+
+
+class _NoUploadRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(
+        self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> None:
+        return None
 
 
 class BlaaizAPIClient:
@@ -184,6 +192,45 @@ class BlaaizAPIClient:
         if self.use_oauth:
             return {"Authorization": f"Bearer {self.get_oauth_token()}"}
         return {"x-blaaiz-api-key": self.api_key}
+
+    def upload_customer_intent(
+        self, customer_id: str, receipt: Dict[str, Any], data: bytes
+    ) -> Dict[str, Any]:
+        """Upload exact binary bytes to a validated, same-client one-time API intent."""
+        path = intent_path(customer_id, receipt)
+        if not self.use_oauth:
+            raise BlaaizError("Upload intents require OAuth client credentials")
+        if not isinstance(data, bytes) or not 1 <= len(data) <= MAX_INTENT_BYTES:
+            raise BlaaizError("Upload intent requires 1 to 26214400 bytes")
+        request_headers = self.default_headers.copy()
+        request_headers.update(self.get_auth_headers())
+        request_headers.update(
+            {"Content-Type": "application/octet-stream", "Content-Length": str(len(data))}
+        )
+        req = urllib.request.Request(
+            f"{self.base_url}{path}", data=data, headers=request_headers, method="PUT"
+        )
+        opener = urllib.request.build_opener(_NoUploadRedirect())
+        try:
+            with opener.open(req, timeout=self.timeout) as response:
+                if response.status != 204:
+                    raise BlaaizError(
+                        f"Upload intent failed: HTTP {response.status}; request a new intent",
+                        response.status,
+                        "UPLOAD_INTENT_ERROR",
+                    )
+                return {"data": None, "status": 204, "headers": dict(response.headers)}
+        except urllib.error.HTTPError as error:
+            error.close()
+            raise BlaaizError(
+                f"Upload intent failed: HTTP {error.code}; request a new intent",
+                error.code,
+                "UPLOAD_INTENT_ERROR",
+            ) from None
+        except urllib.error.URLError:
+            raise BlaaizError(
+                "Upload intent request failed; request a new intent", None, "REQUEST_ERROR"
+            ) from None
 
     def make_request(
         self,
