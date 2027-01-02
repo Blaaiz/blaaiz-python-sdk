@@ -9,6 +9,7 @@ import urllib.request
 import urllib.error
 from typing import Dict, Any, Optional, Union
 from ..error import BlaaizError
+from ..upload_intent import MAX_INTENT_BYTES, intent_metadata, upload_receipt
 
 
 class CustomerService:
@@ -357,7 +358,9 @@ class CustomerService:
             "GET", f"/api/external/customer/{customer_id}/document/{document_id}"
         )
 
-    def get_document_presigned_url(self, customer_id: str) -> Dict[str, Any]:
+    def get_document_presigned_url(
+        self, customer_id: str, upload_metadata: Optional[Dict[str, Any]] = None
+    ) -> Dict[str, Any]:
         """
         Get a presigned URL for uploading a customer document.
 
@@ -370,9 +373,10 @@ class CustomerService:
         if not customer_id:
             raise ValueError("Customer ID is required")
 
-        return self.client.make_request(
-            "POST", f"/api/external/customer/{customer_id}/document/presigned-url"
-        )
+        endpoint = f"/api/external/customer/{customer_id}/document/presigned-url"
+        if upload_metadata is None:
+            return self.client.make_request("POST", endpoint)
+        return self.client.make_request("POST", endpoint, upload_metadata)
 
     def create_document(self, customer_id: str, document_data: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -443,6 +447,12 @@ class CustomerService:
             "DELETE", f"/api/external/customer/{customer_id}/document/{document_id}"
         )
 
+    def upload_document_intent(
+        self, customer_id: str, receipt: Dict[str, Any], file: bytes
+    ) -> Dict[str, Any]:
+        """Send the file bytes to an issued one-time authenticated intent."""
+        return self.client.upload_customer_intent(customer_id, receipt, file)
+
     def upload_file_complete(
         self, customer_id: str, file_options: Dict[str, Any]
     ) -> Dict[str, Any]:
@@ -457,6 +467,7 @@ class CustomerService:
                   'proof_of_address', 'liveness_check')
                 - filename: Optional filename
                 - content_type: Optional content type
+                - use_upload_intent: Explicit opt-in; defaults to legacy upload
 
         Returns:
             API response with file upload result
@@ -484,53 +495,44 @@ class CustomerService:
                 "proof_of_address, liveness_check"
             )
 
-        presigned_response = None
         try:
-            # Step 1: Get presigned URL
-            presigned_response = self.client.make_request(
-                "POST",
-                "/api/external/file/get-presigned-url",
-                {"customer_id": customer_id, "file_category": file_category},
-            )
-
-            # Handle API response structure: {"data": {"message": "...", "file_id": "...", "url": "..."}}
-            if (
-                "data" in presigned_response
-                and "url" in presigned_response["data"]
-                and "file_id" in presigned_response["data"]
-            ):
-                # Structure: {"data": {"message": "...", "file_id": "...", "url": "..."}}
-                presigned_url = presigned_response["data"]["url"]
-                file_id = presigned_response["data"]["file_id"]
-            elif "url" in presigned_response and "file_id" in presigned_response:
-                # Direct structure from API docs
-                presigned_url = presigned_response["url"]
-                file_id = presigned_response["file_id"]
-            elif "data" in presigned_response:
-                if "data" in presigned_response["data"]:
-                    # Nested structure: {"data": {"data": {"url": "...", "file_id": "..."}}}
-                    presigned_url = presigned_response["data"]["data"]["url"]
-                    file_id = presigned_response["data"]["data"]["file_id"]
-                else:
-                    # Structure: {"data": {"url": "...", "file_id": "..."}}
-                    presigned_url = presigned_response["data"]["url"]
-                    file_id = presigned_response["data"]["file_id"]
-            else:
-                raise BlaaizError(
-                    f"Invalid presigned URL response structure. "
-                    f"Expected 'url' and 'file_id' keys. Got: {presigned_response}"
+            opt_in = file_options.get("use_upload_intent") is True
+            presign_data: Dict[str, Any] = {
+                "customer_id": customer_id,
+                "file_category": file_category,
+            }
+            if opt_in:
+                if not self.client.use_oauth:
+                    raise BlaaizError("Upload intents require OAuth client credentials")
+                file_buffer = self._process_file_content(
+                    file_content, content_type, filename, MAX_INTENT_BYTES
                 )
-
-            # Step 2: Process file content
-            file_buffer = self._process_file_content(file_content, content_type, filename)
-
-            # Step 3: Upload to S3
-            self._upload_to_s3(
-                presigned_url,
-                file_buffer["data"],
-                file_buffer.get("content_type"),
-                file_buffer.get("filename"),
-            )
+                presign_data.update(
+                    intent_metadata(file_buffer["data"], file_buffer.get("content_type"))
+                )
+                receipt = upload_receipt(
+                    self.client.make_request(
+                        "POST", "/api/external/file/get-presigned-url", presign_data
+                    )
+                )
+                self.upload_document_intent(customer_id, receipt, file_buffer["data"])
+            else:
+                receipt = upload_receipt(
+                    self.client.make_request(
+                        "POST", "/api/external/file/get-presigned-url", presign_data
+                    )
+                )
+                if receipt.get("upload_intent_id"):
+                    raise BlaaizError("One-time upload intent requires explicit opt-in")
+                file_buffer = self._process_file_content(file_content, content_type, filename)
+                self._upload_to_s3(
+                    receipt["url"],
+                    file_buffer["data"],
+                    file_buffer.get("content_type"),
+                    file_buffer.get("filename"),
+                )
+            presigned_url = receipt["url"]
+            file_id = receipt["file_id"]
 
             # Step 4: Associate file with customer
             # Map file category to the correct field name expected by Laravel API
@@ -565,14 +567,26 @@ class CustomerService:
                 raise BlaaizError(f"File upload failed: {str(e)}")
 
     def _process_file_content(
-        self, file_content: Union[bytes, str], content_type: Optional[str], filename: Optional[str]
+        self,
+        file_content: Union[bytes, str],
+        content_type: Optional[str],
+        filename: Optional[str],
+        max_bytes: Optional[int] = None,
     ) -> Dict[str, Any]:
         """Process file content from various formats."""
         result: Dict[str, Any] = {"filename": filename, "content_type": content_type}
 
         if isinstance(file_content, bytes):
+            if max_bytes is not None and len(file_content) > max_bytes:
+                raise BlaaizError("Upload intent requires 1 to 26214400 bytes")
             result["data"] = file_content
         elif isinstance(file_content, str):
+            if (
+                max_bytes is not None
+                and not file_content.startswith(("http://", "https://"))
+                and len(file_content) > ((max_bytes + 2) // 3) * 4 + 128
+            ):
+                raise BlaaizError("Upload intent file exceeds the byte limit")
             if file_content.startswith("data:"):
                 # Handle data URL
                 parts = file_content.split(",")
@@ -587,20 +601,30 @@ class CustomerService:
                     content_type = header.split(":")[1].split(";")[0]
                     result["content_type"] = content_type
 
-                result["data"] = base64.b64decode(data)
+                if max_bytes is not None and len(data) > ((max_bytes + 2) // 3) * 4:
+                    raise BlaaizError("Upload intent file exceeds the byte limit")
+                result["data"] = base64.b64decode(data, validate=max_bytes is not None)
             elif file_content.startswith(("http://", "https://")):
                 # Handle URL - download file
-                download_result = self._download_file(file_content)
+                download_result = (
+                    self._download_file(file_content)
+                    if max_bytes is None
+                    else self._download_file(file_content, max_bytes)
+                )
                 result.update(download_result)
+                if max_bytes is not None and content_type:
+                    result["content_type"] = content_type
             else:
                 # Handle plain base64 string
-                result["data"] = base64.b64decode(file_content)
+                if max_bytes is not None and len(file_content) > ((max_bytes + 2) // 3) * 4:
+                    raise BlaaizError("Upload intent file exceeds the byte limit")
+                result["data"] = base64.b64decode(file_content, validate=max_bytes is not None)
         else:
             raise ValueError("File content must be bytes or string")
 
         return result
 
-    def _download_file(self, url: str) -> Dict[str, Any]:
+    def _download_file(self, url: str, max_bytes: Optional[int] = None) -> Dict[str, Any]:
         """Download file from URL."""
         try:
             req = urllib.request.Request(
@@ -612,7 +636,9 @@ class CustomerService:
                 if response.status >= 300:
                     raise BlaaizError(f"Failed to download file: HTTP {response.status}")
 
-                file_data = response.read()
+                file_data = response.read() if max_bytes is None else response.read(max_bytes + 1)
+                if max_bytes is not None and len(file_data) > max_bytes:
+                    raise BlaaizError("Upload intent file exceeds the byte limit")
                 content_type = response.headers.get("content-type")
 
                 # Extract filename from URL or Content-Disposition
