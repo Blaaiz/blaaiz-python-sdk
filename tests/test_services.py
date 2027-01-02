@@ -580,6 +580,7 @@ class TestPayoutService(unittest.TestCase):
     def test_initiate_payout(self):
         """Test initiating a payout."""
         payout_data = {
+            "merchant_reference": "order-1",
             "wallet_id": "wallet-id",
             "customer_id": "customer-id",
             "method": "bank_transfer",
@@ -600,7 +601,7 @@ class TestPayoutService(unittest.TestCase):
         self.assertEqual(result["data"]["transaction_id"], "tx-id")
 
     def test_initiate_payout_forwards_merchant_reference(self):
-        """An optional merchant_reference is forwarded verbatim to the API."""
+        """A merchant_reference is forwarded verbatim to the API."""
         payout_data = {
             "wallet_id": "wallet-id",
             "customer_id": "customer-id",
@@ -610,7 +611,7 @@ class TestPayoutService(unittest.TestCase):
             "to_currency_id": "NGN",
             "bank_id": "bank-id",
             "account_number": "1234567890",
-            "merchant_reference": "order-9001",
+            "merchant_reference": " order-9001 ",
         }
 
         self.mock_client.make_request.return_value = {"data": {"merchant_reference": "order-9001"}}
@@ -618,7 +619,33 @@ class TestPayoutService(unittest.TestCase):
         self.service.initiate(payout_data)
 
         args, _ = self.mock_client.make_request.call_args
-        self.assertEqual(args[2]["merchant_reference"], "order-9001")
+        self.assertEqual(args[2]["merchant_reference"], " order-9001 ")
+
+    def test_rejects_missing_blank_or_non_string_merchant_reference_before_http(self):
+        payout_data = {
+            "wallet_id": "wallet-id",
+            "customer_id": "customer-id",
+            "method": "bank_transfer",
+            "from_amount": 1000,
+            "from_currency_id": "NGN",
+            "to_currency_id": "NGN",
+            "bank_id": "bank-id",
+            "account_number": "1234567890",
+        }
+        for reference in [
+            {},
+            {"merchant_reference": None},
+            {"merchant_reference": ""},
+            {"merchant_reference": " \t"},
+            {"merchant_reference": 123},
+        ]:
+            with self.subTest(reference=reference):
+                with self.assertRaisesRegex(
+                    ValueError, "merchant_reference must be a non-blank string"
+                ):
+                    self.service.initiate({**payout_data, **reference})
+
+        self.mock_client.make_request.assert_not_called()
 
     def test_initiate_bank_transfer_without_account_number(self):
         """Test bank transfer without account number for NGN."""
@@ -668,6 +695,7 @@ class TestPayoutService(unittest.TestCase):
     def test_initiate_mobile_money_payout(self):
         """A valid mobile money payout is forwarded verbatim to the API."""
         payout_data = {
+            "merchant_reference": "order-1",
             "wallet_id": "wallet-id",
             "customer_id": "customer-id",
             "method": "mobile_money",

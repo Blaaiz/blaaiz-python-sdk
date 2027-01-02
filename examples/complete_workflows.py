@@ -27,6 +27,7 @@ def complete_payout_example():
                     "id_number": "A12345678",
                 },
                 "payout_data": {
+                    "merchant_reference": "example-complete-payout",
                     "wallet_id": "your-wallet-id",
                     "method": "bank_transfer",
                     "from_amount": 1000,
@@ -113,6 +114,7 @@ def interac_payout_example():
         # Initiate Interac payout
         payout = blaaiz.payouts.initiate(
             {
+                "merchant_reference": "example-interac-payout",
                 "wallet_id": "your-wallet-id",
                 "customer_id": customer_id,
                 "method": "interac",
@@ -197,7 +199,7 @@ def merchant_reference_example():
     print("\n=== Merchant Reference Example ===")
 
     try:
-        # merchant_reference is an optional passthrough on payouts and collections;
+        # merchant_reference is required on payouts and remains optional on collections;
         # it is unique per business and returned on the resulting transaction.
         payout = blaaiz.payouts.initiate(
             {

@@ -118,6 +118,7 @@ class Blaaiz:
             raise ValueError("payout_data is required")
 
         try:
+            PayoutService._validate_merchant_reference(payout_data)
             # Create customer if needed
             customer_id = payout_data.get("customer_id")
             if not customer_id and customer_data:
